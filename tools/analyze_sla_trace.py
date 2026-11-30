@@ -30,13 +30,17 @@ def read_trace(path: Path) -> list[dict[str, object]]:
     rows: list[dict[str, object]] = []
     with path.open("r", newline="", encoding="utf-8") as f:
         reader = csv.DictReader(f)
+        required = {"packet_id", "tx_timestamp_ns", "rx_timestamp_ns", "one_way_delay_ns", "jitter_ns", "lost"}
+        missing = sorted(required.difference(reader.fieldnames or ()))
+        if missing:
+            raise ValueError(f"{path}: missing required one-way trace columns: {', '.join(missing)}")
         for row in reader:
             parsed: dict[str, object] = {
                 "packet_id": int(row["packet_id"]),
                 "tx_timestamp_ns": int(row["tx_timestamp_ns"]),
                 "lost": int(row["lost"]),
-                "burst_id": int(row["burst_id"]),
-                "scenario": row["scenario"],
+                "burst_id": int(row.get("burst_id") or 0),
+                "scenario": row.get("scenario") or "unlabeled",
             }
             for field in ("rx_timestamp_ns", "one_way_delay_ns", "jitter_ns"):
                 parsed[field] = None if row[field] == "" else int(row[field])
@@ -325,10 +329,12 @@ def main() -> int:
     args = parse_args()
     input_path = Path(args.input)
     output_dir = Path(args.output_dir)
-    output_dir.mkdir(parents=True, exist_ok=True)
-
-    rows = read_trace(input_path)
+    try:
+        rows = read_trace(input_path)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
     summary = scenario_summary(rows, args)
+    output_dir.mkdir(parents=True, exist_ok=True)
     write_summary_csv(summary, output_dir / "sla_summary.csv")
     write_delay_plot(rows, output_dir / "one_way_delay_timeseries.svg")
     write_jitter_plot(rows, output_dir / "jitter_histogram.svg")

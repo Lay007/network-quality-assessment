@@ -17,6 +17,11 @@ The goal is to keep synthetic, sanitized and hardware-generated traces compatibl
 | `burst_id` | integer | recommended | Optional impairment or event identifier. Use `0` for normal packets. |
 | `scenario` | string | recommended | Scenario label such as `baseline`, `jitter_burst`, `loss_burst`. |
 
+If a recommended column is absent or its field is empty, the analyzer uses burst
+ID `0` and scenario `unlabeled` for the respective field. All six required
+column names must appear in the header, including in an empty trace. Extra
+columns are accepted.
+
 ## Example
 
 ```csv

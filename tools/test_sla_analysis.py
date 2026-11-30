@@ -8,7 +8,10 @@ GitHub Actions without additional dependencies.
 from __future__ import annotations
 
 import argparse
+import csv
 import importlib.util
+import subprocess
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -39,6 +42,40 @@ def test_percentile(analyzer) -> None:
     assert analyzer.percentile([10.0], 0.95) == 10.0
     assert analyzer.percentile([0.0, 10.0, 20.0, 30.0], 0.5) == 15.0
     assert analyzer.percentile([1.0, 2.0, 3.0, 4.0, 5.0], 0.95) == 4.8
+
+
+def test_optional_trace_columns(analyzer) -> None:
+    required = "packet_id,tx_timestamp_ns,rx_timestamp_ns,one_way_delay_ns,jitter_ns,lost"
+    with TemporaryDirectory() as tmp:
+        trace = Path(tmp) / "trace.csv"
+        for header, suffix, burst_id, scenario in [
+            ("", "", 0, "unlabeled"),
+            (",burst_id", ",3", 3, "unlabeled"),
+            (",scenario", ",delay", 0, "delay"),
+            (",burst_id,scenario,extra", ",3,delay,x", 3, "delay"),
+            (",burst_id,scenario", ",,", 0, "unlabeled"),
+        ]:
+            trace.write_text(f"{required}{header}\n0,0,10,10,0,0{suffix}\n", encoding="utf-8")
+            (row,) = analyzer.read_trace(trace)
+            assert (row["burst_id"], row["scenario"]) == (burst_id, scenario)
+
+        output = Path(tmp) / "reports"
+        cmd = [sys.executable, str(ANALYZER), "--input", str(trace), "--output-dir"]
+        trace.write_text(f"{required}\n0,0,10,10,0,0\n", encoding="utf-8")
+        subprocess.run([*cmd, str(output)], check=True, capture_output=True)
+        with (output / "sla_summary.csv").open(newline="", encoding="utf-8") as f:
+            (summary,) = csv.DictReader(f)
+        assert summary["scenario"] == "unlabeled" and summary["sla_pass"] == "true"
+
+        trace.write_text(
+            "packet_id,tx_timestamp_ns,rx_timestamp_ns,round_trip_ns,"
+            "round_trip_delta_ns,lost,measurement_kind\n", encoding="utf-8",
+        )
+        invalid_output = Path(tmp) / "invalid"
+        result = subprocess.run([*cmd, str(invalid_output)], capture_output=True, text=True)
+        assert result.returncode != 0 and "one_way_delay_ns" in result.stderr
+        assert "Traceback" not in result.stderr
+        assert not invalid_output.exists()
 
 
 def test_root_cause(analyzer) -> None:
@@ -110,6 +147,7 @@ def test_plot_rendering_with_empty_inputs(analyzer) -> None:
 def main() -> int:
     analyzer = load_analyzer()
     test_percentile(analyzer)
+    test_optional_trace_columns(analyzer)
     test_root_cause(analyzer)
     test_scenario_summary(analyzer)
     test_plot_rendering_with_empty_inputs(analyzer)
