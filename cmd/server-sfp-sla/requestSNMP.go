@@ -7,7 +7,7 @@ import (
 	"database/sql"
 	"fmt"
 	//	"log"
-	g "github.com/soniah/gosnmp"
+	g "github.com/gosnmp/gosnmp"
 	"net"
 	"strconv"
 	"sync"
